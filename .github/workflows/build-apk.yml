@@ -15,7 +15,6 @@ jobs:
   build:
     name: Build Smart AI Debug APK
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,10 +43,10 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-          fi     
-          - name: Create .env
+          fi
+
+      - name: Create .env
         run: echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
-        
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
