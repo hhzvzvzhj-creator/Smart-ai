@@ -82,7 +82,7 @@ class FirebaseAiRepository : AiRepository {
                         put("responseModalities", JSONArray().put("IMAGE"))
                     })
                 }
-                val json = post("gemini-2.5-flash-image", body)
+                val json = post("gemini-3.5-flash-image", body)
                 val parts = json.getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts")
                 for (i in 0 until parts.length()) {
