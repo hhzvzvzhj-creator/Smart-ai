@@ -3,5 +3,5 @@
     <string name="tagline">Your Intelligent AI Assistant</string>
     <string name="ai_firebase_notice">Powered by Firebase AI Logic (Gemini) with App Check protection.</string>
     <string name="ai_firebase_short_notice">Live Gemini AI Connected</string>
-    <string name="free_tier_badge">100% Free Features • No Subscriptions</string>
+    <string name="free_tier_badge">100% Free Features • No Subscriptions</string><string name="default_web_client_id">YOUR_WEB_CLIENT_ID</string>
 </resources>
