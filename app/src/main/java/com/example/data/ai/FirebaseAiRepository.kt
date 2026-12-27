@@ -95,7 +95,7 @@ class FirebaseAiRepository : AiRepository {
                 }
                 null
             } catch (e: Exception) {
-                Log.e("Gemini", "Image failed", e)
+        
                 null
             }
         }
@@ -122,7 +122,7 @@ class FirebaseAiRepository : AiRepository {
         }
         val body = JSONObject().put("contents",
             JSONArray().put(JSONObject().put("parts", parts)))
-        val json = post("gemini-3.5-flash-lite," body)
+                val json = post("gemini-3.5-flash-lite", body)
         val outParts = json.getJSONArray("candidates").getJSONObject(0)
             .getJSONObject("content").getJSONArray("parts")
         val buffer = StringBuilder()
