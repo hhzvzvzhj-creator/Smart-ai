@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    function isValidMemory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.enabled is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.languageCode is string && data.languageCode.size() >= 2 && data.languageCode.size() <= 16 &&
+        data.pinned is bool &&
+        data.favorite is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.role is string && data.role in ['user', 'assistant'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 20000 &&
+        data.languageCode is string && data.languageCode.size() >= 2 && data.languageCode.size() <= 16 &&
+        (!('attachmentLabel' in data) || data.attachmentLabel == null || (data.attachmentLabel is string && data.attachmentLabel.size() <= 200)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFavoriteNews(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.source is string && data.source.size() >= 1 && data.source.size() <= 120 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 1000 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.pubDate is string && data.pubDate.size() <= 80 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/memories/{memoryId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(memoryId);
+      allow create: if isOwner(userId) &&
+        isValidId(memoryId) &&
+        incoming().keys().hasAll(['userId', 'title', 'content', 'category', 'enabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'content', 'category', 'enabled', 'createdAt', 'updatedAt']) &&
+        isValidMemory(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(memoryId) &&
+        isValidMemory(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'enabled', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(memoryId);
+    }
+
+    match /users/{userId}/conversations/{conversationId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(conversationId);
+      allow create: if isOwner(userId) &&
+        isValidId(conversationId) &&
+        incoming().keys().hasAll(['userId', 'title', 'languageCode', 'pinned', 'favorite', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'languageCode', 'pinned', 'favorite', 'createdAt', 'updatedAt']) &&
+        isValidConversation(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'languageCode', 'pinned', 'favorite', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(conversationId);
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+        allow create: if isOwner(userId) &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'role', 'content', 'languageCode', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'role', 'content', 'languageCode', 'attachmentLabel', 'createdAt', 'updatedAt']) &&
+          isValidChatMessage(incoming(), userId);
+        allow update: if isOwner(userId) &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().role == existing().role &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['content', 'attachmentLabel', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+      }
+    }
+
+    match /users/{userId}/favorite_news/{articleId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(articleId);
+      allow create: if isOwner(userId) &&
+        isValidId(articleId) &&
+        incoming().keys().hasAll(['userId', 'title', 'description', 'source', 'url', 'category', 'pubDate', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'description', 'source', 'url', 'category', 'pubDate', 'createdAt', 'updatedAt']) &&
+        isValidFavoriteNews(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(articleId) &&
+        isValidFavoriteNews(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'source', 'url', 'category', 'pubDate', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(articleId);
+    }
+  }
+}

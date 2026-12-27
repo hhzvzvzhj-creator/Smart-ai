@@ -1,0 +1,6 @@
+{
+  "name": "Smart AI",
+  "description": "Your intelligent multilingual AI assistant with streaming chat, persistent memory, voice assistant, live weather, news, and free AI tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

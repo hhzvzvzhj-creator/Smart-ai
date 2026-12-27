@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "Memory": {
+      "title": "Memory",
+      "description": "User-approved long-term AI memory item synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Short label for the memory." },
+        "content": { "type": "string", "description": "Memory content remembered by Smart AI." },
+        "category": { "type": "string", "description": "Memory category such as Preference or Study." },
+        "enabled": { "type": "boolean", "description": "Whether this memory is active in prompts." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on create via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "content", "category", "enabled", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Synced Smart AI chat thread metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Conversation title." },
+        "languageCode": { "type": "string", "description": "Preferred conversation language code." },
+        "pinned": { "type": "boolean", "description": "Whether the conversation is pinned." },
+        "favorite": { "type": "boolean", "description": "Whether the conversation is favorited." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on create via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "languageCode", "pinned", "favorite", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a user's conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "role": { "type": "string", "enum": ["user", "assistant"], "description": "Message author role." },
+        "content": { "type": "string", "description": "Markdown text content of the message." },
+        "languageCode": { "type": "string", "description": "Language code for the message." },
+        "attachmentLabel": { "type": "string", "description": "Optional attachment descriptor." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on create via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "role", "content", "languageCode", "createdAt", "updatedAt"]
+    },
+    "FavoriteNews": {
+      "title": "FavoriteNews",
+      "description": "Bookmarked live RSS article saved to the user's cloud library.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Headline of the article." },
+        "description": { "type": "string", "description": "Short RSS excerpt." },
+        "source": { "type": "string", "description": "Publisher name." },
+        "url": { "type": "string", "description": "Original article link." },
+        "category": { "type": "string", "description": "News category label." },
+        "pubDate": { "type": "string", "description": "Published date string." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on create via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "description", "source", "url", "category", "pubDate", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Private long-term memories belonging strictly to userId."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private AI conversations belonging strictly to userId."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private messages within a user's conversation."
+    },
+    "/users/{userId}/favorite_news/{articleId}": {
+      "schema": { "$ref": "#/entities/FavoriteNews" },
+      "description": "Private bookmarked news articles belonging strictly to userId."
+    }
+  }
+}

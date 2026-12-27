@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Smart AI</string>
+    <string name="tagline">Your Intelligent AI Assistant</string>
+    <string name="ai_firebase_notice">Powered by Firebase AI Logic (Gemini) with App Check protection.</string>
+    <string name="ai_firebase_short_notice">Live Gemini AI Connected</string>
+    <string name="free_tier_badge">100% Free Features • No Subscriptions</string>
+</resources>
