@@ -44,7 +44,10 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          fi     
+          - name: Create .env
+        run: echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
+        
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
