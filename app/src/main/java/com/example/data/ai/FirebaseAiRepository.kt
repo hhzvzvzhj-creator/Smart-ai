@@ -1,116 +1,30 @@
-package com.example.data.ai
+    package com.example.data.ai
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.Log
+import com.example.BuildConfig
 import com.example.data.local.MemoryEntity
 import com.example.data.model.AiTool
 import com.example.data.model.AppLanguage
 import com.example.data.model.NewsArticle
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.ImagePart
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ResponseModality
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.withTimeout
-
-private const val TAG = "FirebaseAiRepo"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val IMAGE_TIMEOUT_MS = 60_000L
-
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded",
-)
-
-private const val SMART_AI_SYSTEM_PROMPT =
-    "You are Smart AI, a helpful, concise, accurate, and friendly multilingual assistant. " +
-        "Support English, Urdu (اردو), Pakistani Urdu, Roman Urdu, Arabic, Hindi, Spanish, and French fluently. " +
-        "Write plain simple text only — never use markdown symbols like ####, ##, **, or __ unless writing code blocks for a programming request. " +
-        "Naturally remember and use the user's saved memories (name, city, village, phone, likes, work, family) and provided past chat excerpts with dates when answering. " +
-        "Never fabricate real-time weather, breaking news, or saved memories."
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 
 class FirebaseAiRepository : AiRepository {
-    override val isLiveCloudAiConnected: Boolean = true
 
-    private fun createTextModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = modelName,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
-                }
-            },
-            systemInstruction = content { text(SMART_AI_SYSTEM_PROMPT) },
-        )
-
-    private val primaryModel by lazy {
-        createTextModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
-    }
-
-    private val fallbackModel by lazy {
-        // gemini-4-hydrogen requires LOW/MEDIUM/HIGH (MINIMAL returns HTTP 400).
-        createTextModel("gemini-4-hydrogen", ThinkingLevel.LOW)
-    }
-
-    private val imageModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-nano-banana-2.1",
-            generationConfig = generationConfig {
-                responseModalities = listOf(ResponseModality.IMAGE)
-            },
-        )
-    }
-
-    private fun isTransientFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
-        }
-        return false
-    }
-
-    private suspend fun <T> runWithFallback(block: suspend (GenerativeModel) -> T): T {
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientFailure(e)) throw e
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
-        }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
-    }
+    override val isLiveCloudAiConnected: Boolean
+        get() = BuildConfig.GEMINI_API_KEY.isNotBlank()
 
     override fun streamChatResponse(
         userPrompt: String,
@@ -118,56 +32,17 @@ class FirebaseAiRepository : AiRepository {
         memories: List<MemoryEntity>,
         hasImage: Boolean,
         documentContext: String?,
-        imageBitmap: Bitmap?,
+        imageBitmap: Bitmap?
     ): Flow<String> = flow {
-        val fullPrompt = buildString {
-            append("Respond in ${language.displayName} (${language.nativeLabel}).\n")
-            if (memories.isNotEmpty()) {
-                append("User-approved saved memories to keep in mind:\n")
-                memories.take(12).forEach { mem ->
-                    append("- ${mem.title}: ${mem.content}\n")
-                }
-                append("\n")
-            }
-            if (!documentContext.isNullOrBlank()) {
-                append("Attached document excerpt:\n\"\"\"\n${documentContext.take(4000)}\n\"\"\"\n\n")
-            }
+        val memoryText = memories.joinToString("\n") { "- ${it.title}: ${it.content}" }
+        val prompt = buildString {
+            append("Reply in ${language.displayName} language.\n")
+            if (memoryText.isNotBlank()) append("User memories:\n$memoryText\n\n")
+            if (!documentContext.isNullOrBlank()) append("Document:\n$documentContext\n\n")
             append(userPrompt)
         }
-
-        val inputContent = content {
-            if (imageBitmap != null) {
-                image(imageBitmap)
-            }
-            text(fullPrompt)
-        }
-
-        var emittedAny = false
-        try {
-            runWithFallback { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(inputContent).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        emittedAny = true
-                        buffer.append(delta)
-                        emit(buffer.toString())
-                    }
-                }
-                if (buffer.isBlank()) {
-                    throw IllegalStateException("Gemini returned an empty response.")
-                }
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Chat streaming timed out", e)
-            throw IllegalStateException("AI request timed out. Please try again.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Chat streaming failed", e)
-            if (!emittedAny) throw e
-        }
-    }
+        emit(generateText(prompt, imageBitmap))
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun runTool(
         tool: AiTool,
@@ -176,85 +51,103 @@ class FirebaseAiRepository : AiRepository {
         language: AppLanguage,
         hasImage: Boolean,
         documentName: String?,
-        imageBitmap: Bitmap?,
-    ): String {
-        val modeNote = selectedOption?.let { "Mode/Style: $it\n" }.orEmpty()
-        val docNote = documentName?.let { "Attached file: $it\n" }.orEmpty()
-        val prompt = buildString {
-            append("Act as ${tool.title}: ${tool.description}\n")
-            append("Respond in ${language.displayName}.\n")
-            append(modeNote)
-            append(docNote)
-            append("\nUser request:\n$input")
-        }
+        imageBitmap: Bitmap?
+    ): String = withContext(Dispatchers.IO) {
+        val prompt = "Reply in ${language.displayName} language.\n" +
+            (selectedOption?.let { "Option: $it\n" } ?: "") +
+            (documentName?.let { "Document name: $it\n" } ?: "") +
+            input
+        generateText(prompt, imageBitmap)
+    }
 
-        val inputContent = content {
-            if (imageBitmap != null) image(imageBitmap)
-            text(prompt)
-        }
+    override suspend fun summarizeNewsArticle(
+        article: NewsArticle,
+        language: AppLanguage
+    ): String = withContext(Dispatchers.IO) {
+        generateText(
+            "Summarize this news in ${language.displayName} language in simple words.\n" +
+                "Title: ${article.title}\nSource: ${article.source}\n${article.description}",
+            null
+        )
+    }
 
-        return try {
-            runWithFallback { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(inputContent).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) buffer.append(delta)
+    override suspend fun generateImage(prompt: String, style: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            try {
+                val body = JSONObject().apply {
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().put("text", "$prompt, style: $style")))
+                    }))
+                    put("generationConfig", JSONObject().apply {
+                        put("responseModalities", JSONArray().put("IMAGE"))
+                    })
                 }
-                buffer.toString().ifBlank { "No text returned by Gemini." }
+                val json = post("gemini-2.5-flash-image", body)
+                val parts = json.getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    val data = part.optJSONObject("inlineData")?.optString("data")
+                    if (!data.isNullOrBlank()) {
+                        val bytes = Base64.decode(data, Base64.DEFAULT)
+                        return@withContext BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                }
+                null
+            } catch (e: Exception) {
+                Log.e("Gemini", "Image failed", e)
+                null
             }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Tool run timed out", e)
-            throw IllegalStateException("Request timed out. Please try again.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Tool run failed", e)
-            throw e
         }
+
+    override suspend fun requestImageGenerationPreview(prompt: String, style: String): String =
+        withContext(Dispatchers.IO) {
+            generateText("Describe briefly an image of: $prompt, style: $style", null)
+        }
+
+    override fun generateChatTitle(firstPrompt: String): String =
+        firstPrompt.trim().split(Regex("\\s+")).take(5).joinToString(" ")
+            .ifBlank { "New Chat" }
+
+    private fun generateText(prompt: String, imageBitmap: Bitmap?): String {
+        val parts = JSONArray().put(JSONObject().put("text", prompt))
+        if (imageBitmap != null) {
+            val stream = java.io.ByteArrayOutputStream()
+            imageBitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+            val base64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            parts.put(JSONObject().put("inlineData", JSONObject().apply {
+                put("mimeType", "image/jpeg")
+                put("data", base64)
+            }))
+        }
+        val body = JSONObject().put("contents",
+            JSONArray().put(JSONObject().put("parts", parts)))
+        val json = post("gemini-2.5-flash", body)
+        val outParts = json.getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").getJSONArray("parts")
+        val buffer = StringBuilder()
+        for (i in 0 until outParts.length()) {
+            buffer.append(outParts.optJSONObject(i)?.optString("text").orEmpty())
+        }
+        return buffer.toString().ifBlank { "No text returned by Gemini." }
     }
 
-    override suspend fun summarizeNewsArticle(article: NewsArticle, language: AppLanguage): String {
-        val prompt = buildString {
-            append("Provide a concise 3-bullet summary in ${language.displayName} of this news item ONLY using the supplied facts. Do not invent additional details.\n")
-            append("Headline: ${article.title}\n")
-            append("Source: ${article.source}\n")
-            append("Published: ${article.pubDate}\n")
-            append("Excerpt: ${article.description}")
-        }
-        return runWithFallback { model ->
-            val response = model.generateContent(prompt)
-            response.text?.trim().orEmpty().ifBlank { article.description }
-        }
-    }
-
-    override suspend fun generateImage(prompt: String, style: String): Bitmap {
-        val fullPrompt = if (style.isNotBlank()) "$prompt, $style style" else prompt
-        return try {
-            withTimeout(IMAGE_TIMEOUT_MS) {
-                val response = imageModel.generateContent(fullPrompt)
-                val part = response.candidates.firstOrNull()
-                    ?.content?.parts?.filterIsInstance<ImagePart>()
-                    ?.firstOrNull()
-                part?.image ?: throw IllegalStateException("No image was returned by Gemini.")
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Image generation timed out", e)
-            throw IllegalStateException("Image generation timed out after 60 seconds.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Image generation failed", e)
-            throw e
-        }
-    }
-
-    override suspend fun requestImageGenerationPreview(prompt: String, style: String): String {
-        return "Live Gemini image generation is enabled via gemini-nano-banana-2.1 (requires Firebase Blaze billing plan)."
-    }
-
-    override fun generateChatTitle(firstPrompt: String): String {
-        val cleaned = firstPrompt.trim().replace(Regex("\\s+"), " ")
-        if (cleaned.isBlank()) return "New Conversation"
-        return cleaned.split(" ").take(5).joinToString(" ").take(36)
+    private fun post(model: String, body: JSONObject): JSONObject {
+        val url = URL(
+            "https://generativelanguage.googleapis.com/v1beta/models/" +
+                "$model:generateContent?key=${BuildConfig.GEMINI_API_KEY}"
+        )
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.doOutput = true
+        conn.connectTimeout = 30000
+        conn.readTimeout = 60000
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+        if (code !in 200..299) throw Exception("Gemini error $code: $text")
+        return JSONObject(text)
     }
 }
